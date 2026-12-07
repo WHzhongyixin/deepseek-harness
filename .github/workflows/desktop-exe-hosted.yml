@@ -1,0 +1,78 @@
+name: Desktop EXE (unsigned, hosted)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 350
+    env:
+      DSH_DESKTOP_PACKAGE_CACHE_DIR: ${{ runner.temp }}\dsh-package-cache
+    steps:
+      - name: Disk inventory
+        shell: pwsh
+        run: Get-PSDrive -PSProvider FileSystem | Select-Object Name, Root, Free | Format-Table -AutoSize
+
+      - uses: actions/checkout@v4
+
+      - name: Toolchain inventory
+        shell: pwsh
+        run: |
+          node --version
+          git --version
+          python --version
+          dotnet --version
+          Get-Command pwsh | Select-Object -ExpandProperty Source
+          Test-Path (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe')
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Write packaging environment
+        shell: pwsh
+        run: |
+          $lines = @(
+            'DSH_DESKTOP_APP_ID=com.deepseek.dsh',
+            'DSH_DESKTOP_AUTO_UPDATE_ENV=test',
+            'DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN=https://example.com',
+            'DSH_DESKTOP_MANDATORY_UPDATE_CONFIG={"allowedAuthOrigins":["https://example.com"]}'
+          )
+          $lines | Set-Content -Path apps/desktop/.env.windows -Encoding utf8
+          Get-Content apps/desktop/.env.windows
+
+      - name: Check packaging configuration and tools
+        run: pnpm run package:desktop:win:x64:unsigned --check
+
+      - name: Package unsigned Windows installer
+        run: pnpm run package:desktop:win:x64:unsigned
+
+      - name: Upload installer
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-exe-unsigned
+          path: apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/*.exe
+          if-no-files-found: warn
+
+      - name: Upload packaging logs and records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-packaging-logs
+          path: apps/desktop/.desktop-build/packaging-runs/**
+          if-no-files-found: ignore

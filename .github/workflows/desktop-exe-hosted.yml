@@ -10,8 +10,6 @@ jobs:
   package:
     runs-on: windows-latest
     timeout-minutes: 350
-    env:
-      DSH_DESKTOP_PACKAGE_CACHE_DIR: ${{ runner.temp }}\dsh-package-cache
     steps:
       - name: Disk inventory
         shell: pwsh
@@ -43,9 +41,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Write packaging environment
+      - name: Configure packaging environment
         shell: pwsh
         run: |
+          $cache = Join-Path $env:RUNNER_TEMP 'dsh-package-cache'
+          New-Item -ItemType Directory -Force -Path $cache | Out-Null
+          "DSH_DESKTOP_PACKAGE_CACHE_DIR=$cache" | Add-Content -Path $env:GITHUB_ENV -Encoding utf8
           $lines = @(
             'DSH_DESKTOP_APP_ID=com.deepseek.dsh',
             'DSH_DESKTOP_AUTO_UPDATE_ENV=test',
@@ -54,6 +55,7 @@ jobs:
           )
           $lines | Set-Content -Path apps/desktop/.env.windows -Encoding utf8
           Get-Content apps/desktop/.env.windows
+          Get-PSDrive -PSProvider FileSystem | Select-Object Name, Root, Free | Format-Table -AutoSize
 
       - name: Check packaging configuration and tools
         run: pnpm run package:desktop:win:x64:unsigned --check
